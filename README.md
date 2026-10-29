@@ -1,14 +1,12 @@
 # Poison
 
-Persona-driven browser noise with a built-in adversarial evaluation harness.
+Imaginary roommates for your data profile.
 
-Poison runs many distinct, coherent synthetic "people" in isolated real browsers.
-Each persona has its own interests, schedule, and browsing style. The goal is to
-dilute behavioral and ad-tech profiles, and to *measure* whether the noise can be
-filtered back out.
+Poison gives your household a few coherent, synthetic housemates who browse on
+your own device and network, then shows you what the trackers believe about them.
 
 ## Status
-Early design. Nothing runs yet.
+Milestone 1 in progress: persona engine. Nothing browses yet.
 
 ## Concept
 Poison runs a small household of imaginary roommates on your own computer and
