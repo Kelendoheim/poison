@@ -30,6 +30,14 @@ Poison targets third-party tracking, ad-tech, and household-level identity
 graphs. It does not dilute first-party account profiles (e.g. your Google
 account) or deterministic identifiers such as email and phone.
 
+## Try it (milestone 1: persona engine only)
+    uv sync --group dev
+    uv run poison init            # create a household of 3 housemates
+    uv run poison personas        # who they are and what they're into today
+    uv run poison show Jordan     # one persona as JSON
+    uv run poison rotate          # replace anyone who has moved out
+    uv run pytest
+
 ## Prior art
 TrackMeNot, AdNauseam, Noiszy, Fauxx (Android), and Brunton & Nissenbaum,
 "Obfuscation" (2015). See docs/prior-art.md.
