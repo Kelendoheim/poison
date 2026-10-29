@@ -13,7 +13,10 @@ safety guard with daily budgets, per-domain rate limits, challenge back-off,
 and a pause switch, all recorded in a local event log.
 `poison next` previews proposals and `poison run` executes at most one due slot.
 `poison run --watch` checks in the foreground; no background service is installed.
-Blend mode and the poison score are still planned, not implemented.
+Blend mode and the poison score are still planned, not implemented. Milestone
+4a is done: a read-only Firefox native-messaging bridge for diagnostics and
+schedule preview, not browser execution or a finished add-on. See
+docs/blend-bridge.md.
 
 ## How it works
 - Personas: a small household of coherent, synthetic people with their own
@@ -71,6 +74,16 @@ decision is recorded in a local SQLite event log that budgets are derived from
 (`uv run poison where`). `poison stop --purge` pauses and erases every persona
 browser profile. If a session is still closing, purge refuses deletion; retry
 once it exits. Logs, household, and settings are retained.
+
+## Native bridge diagnostics (development only)
+`uv run poison native-manifest` prints a proposed Firefox host manifest as JSON.
+It does not register the host, install an add-on, or open a browser. The separate
+`poison-native` executable speaks framed JSON, not an interactive shell protocol;
+its process and framing tests run with `uv run pytest tests/test_native_*.py`.
+
+M4a has been exercised as a packaged subprocess. It has not been connected to
+Firefox itself; installation, real-profile permissions and browsing belong to
+M4b. Existing household Chrome sessions do not require this bridge.
 
 ## Scheduling behavior
 - Daily household ceilings, not quotas: Low = 18 pages / 3 sessions, Medium =

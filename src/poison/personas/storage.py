@@ -13,10 +13,11 @@ from poison.personas.schema import Household
 HOUSEHOLD_FILE = "household.json"
 
 
-def data_dir() -> Path:
+def data_dir(*, create: bool = True) -> Path:
     override = os.environ.get("POISON_HOME")
     path = Path(override) if override else Path(user_data_dir("poison", appauthor=False))
-    path.mkdir(parents=True, exist_ok=True)
+    if create:
+        path.mkdir(parents=True, exist_ok=True)
     return path
 
 

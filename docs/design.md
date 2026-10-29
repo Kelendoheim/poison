@@ -1,6 +1,6 @@
 # Poison design
 
-Status: agreed direction. Milestones 1-3 are done.
+Status: agreed direction. Milestones 1-3 and 4a are done; 4b remains pending.
 Architecture choices that are expensive to reverse are recorded in
 docs/decisions.md.
 
@@ -53,10 +53,14 @@ never signed in. Trackers and identity graphs see more people in the household.
 - Fingerprint entanglement by design: same machine and browser binary as the
   user and conservative window sizes, so fingerprint-based trackers tend to
   merge persona activity into the user's device identity.
-- Zero account risk; the user's own browsing stays usable.
+- Dedicated profiles avoid directly using the user's signed-in sessions;
+  IP/device linkage and site-side behavior still carry risk.
 
-Both modes draw from the same persona engine, so the noise is coherent people,
-not random clicks. Coherence is what keeps it from being filtered as bot traffic.
+Both modes draw from the same persona engine, aiming for coherent activity
+rather than random clicks. Coherence alone does not establish resistance to
+bot filtering or identity separation. Firefox's cookie partitioning and
+background-tab throttling further constrain blend mode; protections stay on.
+See docs/blend-bridge.md for sources, limits, and the staged implementation.
 
 ## Non-goals
 - No ad interaction. No posting, account creation, purchases, or form
@@ -199,6 +203,14 @@ and can it be filtered back out?
        reload. No background service installed. [done]
 4. Blend extension MVP (Firefox): background tabs from session plans, native
    messaging, daily cap.
+   4a. Read-only native bridge: bounded framed JSON, fixed Firefox add-on ID,
+       version handshake, shared Guard/budget status and schedule preview;
+       standalone executable, manifest generator, process-level tests. No
+       automatic registration, browser permissions, browsing or application-state
+       mutations. SQLite coordination sidecars may change during inspection. [done]
+   4b. Opt-in Firefox executor and native authorization/receipt lifecycle,
+       including redirect/action blocking, tab ownership, challenge stop,
+       shared caps/lock, and real-browser integration. [pending]
 5. Measurement: tracker ledger, ad drift, truth profile, poison score.
 6. Daemon + local API + dashboard.
 7. Simple app: pywebview, tray, first-run wizard, autostart.

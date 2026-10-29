@@ -23,6 +23,7 @@ dependencies = [
 
 [project.scripts]
 poison = "poison.cli:app"
+poison-native = "poison.native.host:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.6"]

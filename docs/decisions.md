@@ -105,3 +105,21 @@ large list, `poison/urls.py` approximates eTLD+1 with a small multi-part suffix
 table. The approximation is good enough for rate limiting and sameness checks,
 and it is confined to one function with tests, so swapping in a real PSL later
 touches nothing else.
+
+## ADR-007: Read-only native transport before real-profile execution
+Separate a framed `poison-native` executable from Rich/Typer output. Start with
+strict, bounded `hello`, `status` and `next` requests over stdio, no socket or
+network calls, a fixed Firefox add-on ID and a generated-but-not-installed
+manifest. Read an existing database without migrating or writing it. Invalid
+framing closes the connection; application errors are fixed safe codes.
+
+A diagnostic `allowed` result is not permission to navigate. The future Firefox
+executor needs an independent opt-in authorization/receipt lifecycle under the
+same install-wide lock and budgets. Snapshot status is deliberately read-only
+and cannot consume slots. This split lets us test the process boundary without
+requesting broad browser permissions or touching real-profile cookies.
+
+Browser privacy protections stay enabled: partitioned cookies and hidden-page
+throttling limit what blend mode can accomplish. Never equate opening a tab or
+waiting out a timer with poisoning an advertising profile. Primary sources and
+remaining 4b acceptance criteria are in docs/blend-bridge.md.

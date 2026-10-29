@@ -90,6 +90,35 @@ class Store:
     def open(cls, path: Path | None = None) -> Store:
         return cls(connect(path))
 
+    @classmethod
+    def open_readonly(cls, path: Path | None = None) -> Store:
+        """Snapshot reads without creating, migrating or writing the user's DB.
+
+        Before the first session there may be no DB. A private empty store then
+        provides the same schema, with query_only preventing accidental writes.
+        SQLite may still create/update WAL/SHM coordination files for an existing
+        WAL database; read-only here protects application data, not filesystem
+        metadata or SQLite's shared-memory bookkeeping.
+        """
+        path = path if path is not None else data_dir(create=False) / DB_FILE
+        if path.exists():
+            conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", timeout=10.0, uri=True)
+        else:
+            conn = sqlite3.connect(":memory:")
+            _migrate(conn)
+        try:
+            conn.row_factory = sqlite3.Row
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+            if version != SCHEMA_VERSION:
+                raise RuntimeError("read-only database schema is incompatible")
+            conn.execute("PRAGMA query_only=ON")
+            # Keep related counters/history in one database snapshot per reply.
+            conn.execute("BEGIN")
+            return cls(conn)
+        except BaseException:
+            conn.close()
+            raise
+
     def __enter__(self) -> Self:
         return self
 

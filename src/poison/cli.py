@@ -514,6 +514,25 @@ def run(
         console.print("Stopped watching.")
 
 
+@app.command(name="native-manifest")
+def native_manifest() -> None:
+    """Print a proposed Firefox host manifest; register/install nothing."""
+    import json
+    import sys
+    from pathlib import Path
+
+    from poison.native.manifest import make_manifest
+
+    try:
+        manifest = make_manifest(
+            Path(sys.executable).parent / "poison-native", platform=sys.platform
+        )
+    except ValueError as exc:
+        console.print(str(exc))
+        raise typer.Exit(2) from exc
+    typer.echo(json.dumps(manifest, indent=2))
+
+
 @app.command()
 def where() -> None:
     """Show where Poison stores its data."""
