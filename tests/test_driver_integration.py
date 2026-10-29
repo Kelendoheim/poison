@@ -4,7 +4,6 @@ import functools
 import http.server
 import threading
 from datetime import date
-from pathlib import Path
 
 import pytest
 
@@ -18,7 +17,8 @@ def _have_chromium():
         from playwright.sync_api import sync_playwright
 
         with sync_playwright() as pw:
-            return Path(pw.chromium.executable_path).exists()
+            pw.chromium.launch(headless=True).close()
+            return True
     except Exception:
         return False
 
