@@ -10,9 +10,17 @@ filtered back out.
 ## Status
 Early design. Nothing runs yet.
 
-## Scope (deliberate)
-- Visit-and-browse only: page views, searches, reading, scrolling, dwell.
-- No ad clicking (click fraud), no fake account creation, no purchases.
+## Concept
+Poison simulates *other plausible people* sharing the user's network, like a
+family computer or a library terminal. The aim is a noisier household/IP-level
+and cookie-level behavioral picture, not a fake copy of the user.
+
+## Scope (current)
+- Language: Python (Playwright). License: MIT.
+- Browse-only by default: page views, searches, reading, scrolling, dwell.
+- Ad clicking: off by default. Possible later as an opt-in module; see
+  docs/viability.md for why it is legally and ethically fraught.
+- No fake account creation, no purchases.
 - Respect robots.txt and rate limits; favor large sites.
 
 ## Honest limits
