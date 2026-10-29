@@ -1,34 +1,37 @@
 # Poison
 
-Imaginary roommates for your data profile.
+Make your personal data worth less.
 
-Poison gives your household a few coherent, synthetic housemates who browse on
-your own device and network, then shows you what the trackers believe about them.
+Privacy tools try to minimize what is collected about you. Poison goes the other
+way: it adds plausible, contradictory data so the profile that brokers and
+advertisers trade about you is less accurate, less coherent, and less valuable.
+Then it measures whether that worked.
 
 ## Status
-Milestone 1 in progress: persona engine. Nothing browses yet.
+Milestone 1 done: persona engine. Nothing browses yet.
 
-## Concept
-Poison runs a small household of imaginary roommates on your own computer and
-home network. Each persona is a coherent, distinct person who browses in its own
-dedicated browser profile on its own schedule. Trackers and identity graphs see
-more people in your household, and your behavioral profile gets noisier.
+## How it works
+- Personas: a small household of coherent, synthetic people with their own
+  interests, schedules, and habits, generated locally and drifting over time.
+- Blend mode (core): an opt-in browser extension mixes low-volume persona
+  browsing into your real browser profile, so your own tracking profile absorbs
+  interests that are not yours.
+- Household mode (safe default): personas browse in dedicated profiles on your
+  machine and network, never signed in, so trackers see more people at your address.
+- Poison score: compares what ad-tech appears to believe about you with your real
+  interests (kept local) to measure how much your profile has been degraded.
 
-## Principles (v1)
-- On-device, using your installed Chrome or Edge. Your real profile is never touched.
-- Never signed in: no accounts, so nothing to get flagged.
-- Gentle by design: low volume, human pacing, back-off on CAPTCHAs, to protect
-  your IP reputation.
-- Browse-only: no ad interaction, no purchases, no form submission beyond search.
+## Principles
+- On-device. Nothing is sent to us.
+- Browse-only: no ad interaction, no posting, no purchases, no account creation.
+- Gentle: low volume, human pacing, CAPTCHA back-off to protect your IP reputation.
 - Topic denylist so personas never browse sensitive subjects on your behalf.
-- Proof, not hope: a tracker ledger and view-only ad-drift log show what the
-  trackers believe about each persona.
-- One engine, two faces: a CLI and a simple desktop app.
+- One engine, several faces: CLI, simple desktop app, browser extension.
 
 ## Honest limits
-Poison targets third-party tracking, ad-tech, and household-level identity
-graphs. It does not dilute first-party account profiles (e.g. your Google
-account) or deterministic identifiers such as email and phone.
+Poison targets behavioral, ad-tech, and identity-graph data. It does not change
+deterministic identifiers (email, phone) or offline broker records (name,
+address, purchases, public records).
 
 ## Try it (milestone 1: persona engine only)
     uv sync --group dev
