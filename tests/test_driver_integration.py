@@ -137,3 +137,50 @@ def test_guard_refusal_opens_no_browser(site, tmp_path, guard):
         killswitch.resume()
     assert not result.started and result.aborted == "paused"
     assert [e["event"] for e in guard.store.all_events()] == ["session_blocked"]
+
+
+def test_scheduler_drives_real_browser_and_deduplicates(site, tmp_path, monkeypatch):
+    from test_scheduler import DAY, household, settings
+
+    from poison.behavior.catalog import TOPIC_SITES
+    from poison.personas.schema import Dist
+    from poison.scheduler.plan import day_plan
+    from poison.scheduler.runner import run_once
+
+    home = household()
+    people = [
+        p.model_copy(
+            update={
+                "habits": p.habits.model_copy(
+                    update={
+                        "dwell_seconds": Dist(mean=0.1, sd=0, low=0.1, high=0.1),
+                        "pages_per_session": Dist(mean=4, sd=0, low=4, high=4),
+                    }
+                )
+            }
+        )
+        for p in home.personas
+    ]
+    home = home.model_copy(update={"personas": people})
+    for topic in TOPIC_SITES:
+        monkeypatch.setitem(TOPIC_SITES, topic, (f"{site}/index.html",))
+    config = settings(pages_per_day=3)
+    due = day_plan(home, config, DAY)[0]
+    db = tmp_path / "scheduler.db"
+    with Store.open(db) as store:
+        outcome = run_once(
+            home,
+            config,
+            store,
+            clock=lambda: due.start_at,
+            opts=DriverOptions(browser="chromium", headless=True, time_scale=0.1),
+            profiles_base=tmp_path,
+        )
+        assert outcome.ran and outcome.result.aborted is None
+        assert len(outcome.result.visited) == 3
+        assert store.count_today("visit", day=str(DAY)) == 3
+        assert store.sessions_today(day=str(DAY)) == 1
+    with Store.open(db) as store:
+        replay = run_once(home, config, store, clock=lambda: due.start_at)
+        assert replay.reason == "nothing_due"
+        assert store.sessions_today(day=str(DAY)) == 1

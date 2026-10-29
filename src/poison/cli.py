@@ -33,6 +33,10 @@ _REASONS = {
     "denied_url": "the URL touches a denylisted topic",
     "denied_title": "the page title touches a denylisted topic",
     "robots": "robots.txt disallows it",
+    "nothing_due": "nothing due",
+    "unsupported_mode": "Blend mode is not implemented yet; use household mode.",
+    "execution_error": "browser execution failed; see poison log (this slot will not retry)",
+    "window_closed": "the scheduled window has closed",
 }
 
 
@@ -149,6 +153,9 @@ def session(
     back-off still apply; quiet hours and session spacing do not, because you
     asked for this one by hand.
     """
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
     from poison.behavior.planner import plan_session
     from poison.config import load_settings
     from poison.personas.storage import data_dir
@@ -161,14 +168,16 @@ def session(
     if browser not in ("chrome", "msedge", "chromium"):
         console.print("--browser must be chrome, msedge, or chromium")
         raise typer.Exit(2)
-    persona = _require_household().find(name)
+    household = _require_household()
+    persona = household.find(name)
     if persona is None:
         console.print(f"No persona matching {name!r}.")
         raise typer.Exit(1)
 
     budget = settings.budget
     cap = min(pages or budget.max_pages_per_session, budget.max_pages_per_session)
-    plan = plan_session(persona, date.today(), index=index, max_pages=cap)
+    day = datetime.now(ZoneInfo(household.timezone)).date()
+    plan = plan_session(persona, day, index=index, max_pages=cap)
     label = LABELS.get(plan.topic, plan.topic)
     console.print(
         f"{persona.display_name} is in the mood for [bold]{label}[/bold]: "
@@ -185,7 +194,9 @@ def session(
     )
     try:
         with session_lock(f"session {persona.display_name}"), Store.open() as store:
-            guard = guard_for(store, settings, persona.id, f"{plan.day}#{plan.index}")
+            guard = guard_for(
+                store, settings, persona.id, f"{plan.day}#{plan.index}", household.timezone
+            )
             guard.enforce_schedule = False
             result = run_session(plan, persona, profile_dir_for(data_dir(), persona), guard, opts)
     except SessionBusy as exc:
@@ -235,39 +246,50 @@ def stop(
     do_pause("stopped by the user")
     console.print("Paused.")
     if purge:
-        profiles = data_dir() / "profiles"
-        if profiles.exists():
-            shutil.rmtree(profiles)
-            console.print(f"Deleted {profiles}")
-        else:
-            console.print("No persona profiles to delete.")
+        from poison.runlock import SessionBusy, session_lock
+
+        try:
+            with session_lock("profile purge"):
+                profiles = data_dir() / "profiles"
+                if profiles.exists():
+                    shutil.rmtree(profiles)
+                    console.print(f"Deleted {profiles}")
+                else:
+                    console.print("No persona profiles to delete.")
+        except SessionBusy as exc:
+            console.print("Paused. A session is still closing; retry stop --purge after it exits.")
+            raise typer.Exit(1) from exc
 
 
 @app.command()
 def status() -> None:
     """What Poison is doing, what it has spent today, and why it might be idle."""
     from poison.config import load_settings
-    from poison.runlock import read_lock
+    from poison.personas.storage import load_household
+    from poison.runlock import read_lock, session_active
     from poison.safety.guard import guard_for
     from poison.safety.killswitch import pause_state
-    from poison.store import Store, local_day
+    from poison.store import Store
 
+    household = load_household()
     settings = load_settings()
     budget = settings.budget
     with Store.open() as store:
-        guard = guard_for(store, settings)
+        guard = guard_for(store, settings, timezone=household.timezone if household else None)
+        day = guard.now().astimezone(guard.tz).date().isoformat()
         verdict = guard.session_allowed()
         pages, sessions = guard.pages_today(), guard.sessions_today()
         challenge_age = store.seconds_since("challenge")
         last_visit = store.recent(1, event="visit")
 
     paused = pause_state()
-    running = read_lock()
-    table = Table(title=f"Poison status ({local_day()})", show_header=False)
+    active = session_active()
+    running = read_lock() if active else None
+    table = Table(title=f"Poison status ({day})", show_header=False)
     table.add_column("field")
     table.add_column("value")
     table.add_row("Mode", f"{settings.mode}, activity {settings.activity}")
-    table.add_row("State", "[red]paused[/red]" if paused else "running")
+    table.add_row("State", "[red]paused[/red]" if paused else "browsing" if active else "idle")
     if paused:
         table.add_row("Paused because", f"{paused.reason} (since {paused.since})")
     if running:
@@ -303,7 +325,7 @@ def log_cmd(
         events = store.recent(limit, event=event)
     if as_json:
         for item in reversed(events):
-            console.print_json(json.dumps(item, default=str))
+            typer.echo(json.dumps(item, default=str))
         return
     if not events:
         console.print("Nothing logged yet.")
@@ -360,6 +382,136 @@ def config_cmd(
         f"Budget for '{settings.activity}': {b.pages_per_day} pages/day, "
         f"{b.sessions_per_day} sessions/day, up to {b.max_pages_per_session} pages each."
     )
+
+
+@app.command(name="next")
+def next_cmd(
+    day: str | None = typer.Option(None, help="Show the plan for YYYY-MM-DD."),
+) -> None:
+    """Preview proposals; safety rules may still prevent a due session."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from poison.config import load_settings
+    from poison.scheduler.history import load_history
+    from poison.scheduler.plan import day_plan, describe
+    from poison.store import Store
+
+    household = _require_household()
+    settings = load_settings()
+    now = datetime.now(ZoneInfo(household.timezone))
+    try:
+        when = date.fromisoformat(day) if day else now.date()
+    except ValueError as exc:
+        raise typer.BadParameter("Use YYYY-MM-DD for --day.") from exc
+    plan = day_plan(household, settings, when)
+    if not plan:
+        console.print(f"No eligible slots for {when} after active hours, quiet hours, and spacing.")
+        return
+    with Store.open() as store:
+        history = load_history(store, str(when))
+    table = Table(title=f"Proposed sessions for {when} ({household.timezone})")
+    for col in ("Time", "Expires", "Who", "State"):
+        table.add_column(col)
+    for session, state in describe(plan, now, history):
+        table.add_row(
+            session.start_at.strftime("%H:%M %Z"),
+            session.expires_at.strftime("%H:%M %Z"),
+            session.persona_name,
+            state,
+        )
+    console.print(table)
+    console.print(
+        f"Ceilings: {settings.budget.sessions_per_day} sessions/day, "
+        f"{settings.budget.pages_per_day} pages/day. Missed slots never queue; "
+        "'due now' is a proposal, not safety permission."
+    )
+
+
+@app.command()
+def run(
+    watch: bool = typer.Option(False, "--watch", help="Keep checking until Ctrl-C."),
+    interval: int = typer.Option(300, min=30, max=3600, help="Seconds between watch checks."),
+    browser: str | None = typer.Option(None, help="chrome | msedge | chromium (bundled)."),
+    headless: bool = typer.Option(False, "--headless", help="Run without a window."),
+    fast: bool = typer.Option(False, "--fast", help="Dev only: 10x faster reading."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Check eligibility; open no browser."),
+) -> None:
+    """Run at most one due session; optionally watch. Installs no background service."""
+    import time as time_module
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from poison.browser.driver import DriverOptions
+    from poison.config import load_settings
+    from poison.runlock import SessionBusy
+    from poison.safety.guard import guard_for
+    from poison.scheduler.history import load_history
+    from poison.scheduler.plan import day_plan, due_now
+    from poison.scheduler.runner import run_once
+    from poison.store import Store
+
+    if browser is not None and browser not in ("chrome", "msedge", "chromium"):
+        raise typer.BadParameter("--browser must be chrome, msedge, or chromium")
+
+    def once() -> None:
+        # Fresh snapshots every tick: config edits and persona rotation take
+        # effect without restarting watch mode. A malformed config fails closed.
+        household = _require_household()
+        settings = load_settings()
+        if settings.mode != "household":
+            console.print(_why("unsupported_mode"))
+            raise typer.Exit(2)
+        now = datetime.now(ZoneInfo(household.timezone))
+        opts = DriverOptions(
+            browser=browser or settings.browser,
+            headless=headless or settings.headless,
+            time_scale=0.1 if fast else 1.0,
+        )
+        with Store.open() as store:
+            if dry_run:
+                history = load_history(store, str(now.date()))
+                chosen = due_now(day_plan(household, settings, now.date()), now, history)
+                if chosen is None:
+                    console.print("Nothing is due right now.")
+                    return
+                guard = guard_for(
+                    store, settings, chosen.persona_id, chosen.label, household.timezone
+                )
+                verdict = guard.session_allowed()
+                console.print(
+                    f"Would run {chosen.persona_name} ({chosen.label})"
+                    if verdict.allowed
+                    else f"Would not run: {_why(verdict.reason)}"
+                )
+                return
+            try:
+                outcome = run_once(household, settings, store, opts=opts)
+            except SessionBusy as exc:
+                console.print(f"Busy: {exc}")
+                return
+        if outcome.chosen is None:
+            console.print(f"{now:%H:%M} {_why(outcome.reason)}")
+        elif outcome.ran and outcome.result is not None:
+            suffix = f" (stopped: {_why(outcome.reason)})" if outcome.reason else ""
+            console.print(
+                f"{now:%H:%M} {outcome.chosen.persona_name}: "
+                f"{len(outcome.result.visited)} pages{suffix}"
+            )
+        else:
+            console.print(f"{now:%H:%M} did not run: {_why(outcome.reason)}")
+        if outcome.reason == "execution_error":
+            raise typer.Exit(1)
+
+    try:
+        once()
+        if watch:
+            console.print(f"Watching every {interval}s; Ctrl-C to stop. Settings reload each tick.")
+        while watch:
+            time_module.sleep(interval)
+            once()
+    except KeyboardInterrupt:
+        console.print("Stopped watching.")
 
 
 @app.command()

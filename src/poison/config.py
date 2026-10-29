@@ -51,6 +51,8 @@ class Limits(BaseModel):
     domain_pages_per_day: int = Field(default=8, ge=1, le=100)
     min_session_gap_minutes: int = Field(default=45, ge=0, le=1440)
     challenge_cooldown_hours: int = Field(default=12, ge=0, le=168)
+    # How late a missed session may still run. Past this it is dropped, never queued.
+    catch_up_grace_minutes: int = Field(default=90, ge=0, le=720)
     keep_log_days: int = Field(default=120, ge=7, le=3650)
 
 

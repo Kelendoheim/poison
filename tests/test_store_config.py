@@ -135,3 +135,10 @@ def test_lock_from_a_dead_process_is_stale():
     now = datetime.now(UTC).isoformat(timespec="seconds")
     path.write_text(f'{{"pid": 2147480000, "started_at": "{now}", "label": "ghost"}}')
     assert runlock.is_stale(runlock.read_lock())
+
+
+def test_live_lock_cannot_expire_by_age(monkeypatch):
+    with runlock.session_lock("live"):
+        monkeypatch.setattr(runlock.LockInfo, "age_seconds", property(lambda self: 24 * 3600))
+        with pytest.raises(runlock.SessionBusy), runlock.session_lock("intruder"):
+            pytest.fail("a live lock was stolen just because it was old")

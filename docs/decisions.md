@@ -28,7 +28,11 @@ and additive.
 Budget checks are advisory reads followed by a write, so two concurrent sessions
 could both pass a check. Rather than build reservation semantics into every
 counter, Poison allows exactly one browsing session per install at a time,
-enforced by a lock file holding pid and start time (stale locks are reclaimed).
+enforced by a kernel-backed lock through `filelock` on Linux/macOS/Windows.
+`session.lock` holds human-readable metadata only; the separate persistent
+`session.lock.guard` inode must never be deleted while Poison may be running.
+The OS releases ownership on process exit; a live owner never expires by age.
+Restart old Poison processes after upgrading: pre-3b runners do not use this gate.
 
 This is also the right behavior for the product: a household where two
 "housemates" browse in the same second from one machine is less plausible than
@@ -49,7 +53,8 @@ over native messaging, so household mode and blend mode cannot drift apart in
 their safety behavior, and new rules are added in one file with one test.
 
 ## ADR-004: The scheduler is a pure function; runners are thin
-`due_sessions(household, settings, now, history) -> [ScheduledSession]` is pure
+`day_plan(household, settings, day)` proposes deterministic slots;
+`due_now(plan, now, history)` selects at most one. Both are pure
 and deterministic from (persona.seed, date, index). It sleeps for nothing, opens
 nothing, and is fully testable with a frozen clock. Execution is a thin loop
 that the CLI drives now and the Milestone 6 daemon will drive later, with no
@@ -59,7 +64,28 @@ Missed windows are **not** replayed. If the machine was asleep for six hours,
 Poison does not fire six sessions to catch up: bursts are both the clearest
 automation signal to a detector and the fastest way to earn the user's IP a
 CAPTCHA. At most one catch-up session runs, and only if its window has not
-closed.
+closed. The current slot expires at the earliest of active-window end, quiet
+hours, or the configurable grace (90 elapsed minutes by default; zero means
+only the scheduled minute). Elapsed comparisons use timestamps across DST.
+Nonexistent spring-forward start times are dropped, and repeated autumn times
+use the first occurrence only.
+
+Selecting the latest elapsed proposal happens *before* filtering handled slots:
+otherwise an older grace window resurfaces on the next poll. A durable
+`schedule_attempt` event is written while holding the install lock, before the
+browser can launch. Starts, refusals, and crashes consume that slot. Its timestamp
+is also a watermark suppressing older proposals after settings change. This is
+at-most-once, not exactly-once: losing a slot after a crash is preferable to
+unintentional replay. Failed launch attempts are logged, not retried in a loop.
+
+History I/O is isolated in `scheduler/history.py`; the planner never imports the
+store. The runner owns its lock and injects a clock into the Guard, including a
+navigation deadline. Watch mode reloads settings and the household every tick.
+Retired personas are not scheduled; rotation remains explicit (`poison rotate`).
+
+Budget records and per-domain counts use household civil dates. UTC timestamps
+remain the basis of cooldowns and gaps. This avoids resetting the daily allowance
+at the server's midnight when the household is somewhere else.
 
 ## ADR-005: Pause and kill are files, not just commands
 `poison pause` writes a `PAUSED` sentinel file in the data directory; the Guard
@@ -67,8 +93,10 @@ re-reads it before every navigation, so a pause takes effect mid-session within
 one page. A file (not a database row or a signal) is deliberate: the user can
 stop Poison with `touch`, inspect why it stopped with `cat`, and it keeps
 working when the CLI, the daemon, or the database does not. `poison stop
---purge` additionally deletes persona browser profiles, so the panic button
-leaves no residue.
+--purge` additionally deletes persona browser profiles after acquiring the same
+session lock. If a browser is still closing, deletion is refused (pause remains
+in force) and the user retries after it exits. Logs, household, and settings
+are deliberately retained; purge does not mean a full data-directory wipe.
 
 ## ADR-006: Approximate registrable domains, isolated in one module
 Rate limits must group `www.example.co.uk` with `example.co.uk`, which needs the

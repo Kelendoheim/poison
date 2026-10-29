@@ -8,10 +8,12 @@ advertisers trade about you is less accurate, less coherent, and less valuable.
 Then it measures whether that worked.
 
 ## Status
-Milestone 3a done: paced sessions now run behind a safety guard with daily
-budgets, per-domain rate limits, challenge back-off, and a pause switch, all
-recorded in a local event log. The scheduler (3b) is next, so sessions still
-have to be started by hand.
+Milestone 3 done: paced sessions and deterministic scheduling run behind a
+safety guard with daily budgets, per-domain rate limits, challenge back-off,
+and a pause switch, all recorded in a local event log.
+`poison next` previews proposals and `poison run` executes at most one due slot.
+`poison run --watch` checks in the foreground; no background service is installed.
+Blend mode and the poison score are still planned, not implemented.
 
 ## How it works
 - Personas: a small household of coherent, synthetic people with their own
@@ -36,7 +38,11 @@ have to be started by hand.
 ## Honest limits
 Poison targets behavioral, ad-tech, and identity-graph data. It does not change
 deterministic identifiers (email, phone) or offline broker records (name,
-address, purchases, public records).
+address, purchases, public records). Household browsing is a hypothesis, not
+proof of profile dilution: separate cookies may remain separate, and plausible
+personas do not guarantee that automation is indistinguishable from a person.
+There is no measured efficacy claim until the real-profile measurement and
+evaluation milestones are implemented.
 
 ## Try it on macOS (Apple silicon)
 Needs Google Chrome installed, plus uv (`brew install uv`).
@@ -47,6 +53,10 @@ Needs Google Chrome installed, plus uv (`brew install uv`).
     uv run poison personas             # who they are and what they are into today
     uv run poison session <Name> --dry-run   # see the plan, no browser
     uv run poison session <Name> --pages 3   # watch one persona browse in its own Chrome window
+    uv run poison next                 # proposed times in the household timezone
+    uv run poison run --dry-run         # check what is due and whether safety permits it
+    uv run poison run                  # execute at most one due slot, then exit
+    uv run poison run --watch          # check every 5 minutes until Ctrl-C (no service installed)
     uv run poison status               # what ran today, what is left in the budget, why it is idle
     uv run poison log                  # recent activity (--json for the raw event log)
     uv run poison pause                # stop everything; poison resume to continue
@@ -59,7 +69,28 @@ account/checkout pages and sensitive topics, and stop immediately on any CAPTCHA
 or bot challenge. Every rule lives in one guard the browser obeys, and every
 decision is recorded in a local SQLite event log that budgets are derived from
 (`uv run poison where`). `poison stop --purge` pauses and erases every persona
-browser profile.
+browser profile. If a session is still closing, purge refuses deletion; retry
+once it exits. Logs, household, and settings are retained.
+
+## Scheduling behavior
+- Daily household ceilings, not quotas: Low = 18 pages / 3 sessions, Medium =
+  40 / 6, High = 80 / 10. Quiet hours default to 23:00–07:00 in the household
+  timezone. Colliding or ineligible proposals are dropped, not rescheduled.
+- A due slot may start up to 90 minutes late, but never beyond its active window
+  or into quiet hours. Only the latest elapsed proposal is eligible; older slots
+  cannot build a backlog. `poison next --day YYYY-MM-DD` previews another day.
+- A scheduled attempt is consumed before launch, including refusals and browser
+  failures. Restarting or resuming does not replay that slot. This intentionally
+  prefers missing a little noise to generating duplicate traffic.
+- `poison session <Name>` is an explicit manual run: quiet hours and session
+  spacing do not apply, but budgets, pause, domain limits, and challenge back-off
+  still do. Use `poison rotate` to replace retired housemates; watch mode picks
+  up rotations and config changes on its next check.
+- After upgrading, restart old Poison processes before starting a new runner;
+  the new kernel-backed lock cannot coordinate with older versions' lease locks.
+- Server/development use: `uv run playwright install chromium`, then pass
+  `--browser chromium --headless --fast`. Headless/fast are smoke-test options,
+  not a claim about residential effectiveness.
 
 ## Prior art
 TrackMeNot, AdNauseam, Noiszy, Fauxx (Android), and Brunton & Nissenbaum,

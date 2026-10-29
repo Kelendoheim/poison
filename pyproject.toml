@@ -18,6 +18,7 @@ dependencies = [
   "platformdirs>=4",
   "tzlocal>=5",
   "playwright>=1.48",
+  "filelock>=3.16",
 ]
 
 [project.scripts]

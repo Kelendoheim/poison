@@ -80,6 +80,31 @@ def test_quiet_hours_stop_scheduled_sessions_but_not_manual_ones(store):
     assert manual.session_allowed().allowed
 
 
+@pytest.mark.parametrize("manual", [False, True])
+def test_quiet_hours_are_rechecked_before_every_navigation(store, manual):
+    clock = [datetime(2026, 11, 2, 22, 59, tzinfo=UTC)]
+    guard = make_guard(
+        store,
+        Settings(quiet_start_hour=23, quiet_end_hour=7),
+        tz=UTC,
+        enforce_schedule=not manual,
+    )
+    guard.now = lambda: clock[0]
+    assert guard.session_allowed().allowed
+    assert guard.before_navigate("https://example.com/").allowed
+    clock[0] = datetime(2026, 11, 2, 23, 0, tzinfo=UTC)
+    asked = []
+    guard.use_fetcher(lambda url: (asked.append(url) or 200, "User-agent: *\nAllow: /\n"))
+    verdict = guard.before_navigate("https://example.com/next", entering=False)
+    if manual:
+        assert verdict.allowed
+    else:
+        assert verdict.reason == "quiet_hours" and verdict.fatal
+        assert asked == []
+    clock[0] = datetime(2026, 11, 3, 7, 0, tzinfo=UTC)
+    assert guard.before_navigate("https://example.com/next", entering=False).allowed
+
+
 def test_sessions_are_spaced_out(store):
     settings = Settings(
         quiet_start_hour=0, quiet_end_hour=0, limits=Limits(min_session_gap_minutes=45)
@@ -95,6 +120,39 @@ def test_a_challenge_puts_the_household_in_back_off(store):
     assert make_guard(store).session_allowed().reason == "challenge_cooldown"
     after = make_guard(store, now=NOW + timedelta(hours=11))
     assert after.session_allowed().allowed
+
+
+@pytest.mark.parametrize("manual", [False, True])
+def test_household_challenge_is_rechecked_before_every_navigation(store, manual):
+    guard = make_guard(store, enforce_schedule=not manual)
+    clock = [NOW]
+    guard.now = lambda: clock[0]
+    assert guard.session_allowed().allowed
+    assert guard.before_navigate("https://example.com/").allowed
+    store.record({"event": "challenge", "persona": "another-persona"}, now=NOW)
+    asked = []
+    guard.use_fetcher(lambda url: (asked.append(url) or 200, "User-agent: *\nAllow: /\n"))
+    verdict = guard.before_navigate("https://example.com/next", entering=False)
+    assert verdict.reason == "challenge_cooldown" and verdict.fatal
+    assert asked == []
+    clock[0] += timedelta(hours=12)
+    assert guard.before_navigate("https://example.com/next", entering=False).allowed
+
+
+@pytest.mark.parametrize("manual", [False, True])
+@pytest.mark.parametrize("seconds_past", [0, 1])
+def test_window_deadline_stops_navigation_at_or_after_expiry(store, manual, seconds_past):
+    guard = make_guard(store, enforce_schedule=not manual)
+    clock = [NOW]
+    guard.now = lambda: clock[0]
+    guard.deadline_epoch = (NOW + timedelta(seconds=1)).timestamp()
+    assert guard.before_navigate("https://example.com/").allowed
+    clock[0] += timedelta(seconds=1 + seconds_past)
+    asked = []
+    guard.use_fetcher(lambda url: (asked.append(url) or 200, "User-agent: *\nAllow: /\n"))
+    verdict = guard.before_navigate("https://example.com/next", entering=False)
+    assert verdict.reason == "window_closed" and verdict.fatal
+    assert asked == []
 
 
 # --- per-URL gate ----------------------------------------------------------

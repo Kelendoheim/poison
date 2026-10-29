@@ -69,30 +69,49 @@ def is_stale(info: LockInfo) -> bool:
     return info.age_seconds > STALE_AFTER_SECONDS or not _process_alive(info.pid)
 
 
-@contextmanager
-def session_lock(label: str = "session", path: Path | None = None) -> Iterator[Path]:
-    """Hold the install-wide session lock, or raise SessionBusy."""
+def session_active(path: Path | None = None) -> bool:
+    """Probe kernel ownership without removing the guard or diagnostic metadata."""
+    from filelock import FileLock, Timeout
+
     path = path or lock_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    existing = read_lock(path)
-    if existing is not None:
-        if not is_stale(existing):
-            raise SessionBusy(
-                f"another session is running (pid {existing.pid}, started {existing.started_at})"
-            )
-        path.unlink(missing_ok=True)
+    gate = FileLock(str(path) + ".guard", timeout=0)
     try:
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    except FileExistsError as exc:  # lost a race with another process
-        raise SessionBusy("another session is starting") from exc
-    payload = {
-        "pid": os.getpid(),
-        "started_at": datetime.now(UTC).isoformat(timespec="seconds"),
-        "label": label,
-    }
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(json.dumps(payload))
+        gate.acquire()
+    except Timeout:
+        return True
+    else:
+        gate.release()
+        return False
+
+
+@contextmanager
+def session_lock(label: str = "session", path: Path | None = None) -> Iterator[Path]:
+    """Hold a kernel-backed install-wide lock, or raise SessionBusy.
+
+    The persistent .guard file is the lock inode; never unlink it. session.lock
+    is diagnostic metadata only. A dead process releases the kernel lock even
+    if its metadata remains. A live process's lock never expires by age.
+    """
+    from filelock import FileLock, Timeout
+
+    path = path or lock_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    gate = FileLock(str(path) + ".guard", timeout=0)
     try:
-        yield path
+        gate.acquire()
+    except Timeout as exc:
+        raise SessionBusy("another session is running or starting") from exc
+    try:
+        payload = {
+            "pid": os.getpid(),
+            "started_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "label": label,
+        }
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        try:
+            yield path
+        finally:
+            path.unlink(missing_ok=True)
     finally:
-        path.unlink(missing_ok=True)
+        gate.release()

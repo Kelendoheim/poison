@@ -16,10 +16,10 @@ Both are queries over recorded visits, so restarts and crashes cannot reset them
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 
 from poison.config import Limits
-from poison.store import Store, local_day
+from poison.store import Store
 from poison.urls import site_of_url
 
 
@@ -28,17 +28,26 @@ class RateLimiter:
     store: Store
     limits: Limits
 
-    def check(self, url: str, now: datetime | None = None, entering: bool = True) -> str | None:
+    def check(
+        self,
+        url: str,
+        now: datetime | None = None,
+        entering: bool = True,
+        tz: tzinfo | None = None,
+    ) -> str | None:
         """Return a reason to skip this URL, or None if it may be visited.
 
         `entering` marks a fresh arrival at a domain (session start or a jump to
-        another site), which is what the cooldown is about.
+        another site), which is what the cooldown is about. `tz` selects the
+        household's civil day; None preserves host-local daily accounting.
         """
         moment = (now or datetime.now(UTC)).astimezone(UTC)
         domain = site_of_url(url)
         if not domain:
             return "no_domain"
-        seen_today = self.store.count_today("visit", day=local_day(moment), domain=domain)
+        seen_today = self.store.count_today(
+            "visit", day=moment.astimezone(tz).date().isoformat(), domain=domain
+        )
         if seen_today >= self.limits.domain_pages_per_day:
             return "domain_daily_cap"
         cooldown = self.limits.domain_cooldown_minutes * 60
@@ -48,5 +57,11 @@ class RateLimiter:
                 return "domain_cooldown"
         return None
 
-    def allows(self, url: str, now: datetime | None = None, entering: bool = True) -> bool:
-        return self.check(url, now, entering) is None
+    def allows(
+        self,
+        url: str,
+        now: datetime | None = None,
+        entering: bool = True,
+        tz: tzinfo | None = None,
+    ) -> bool:
+        return self.check(url, now, entering, tz=tz) is None

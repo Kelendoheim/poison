@@ -15,9 +15,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 from typing import Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from poison.config import Settings
 from poison.safety import killswitch
@@ -25,7 +26,7 @@ from poison.safety.challenge import looks_like_challenge
 from poison.safety.denylist import DEFAULT_DENYLIST, Denylist
 from poison.safety.limits import RateLimiter
 from poison.safety.robots import Fetcher, RobotsPolicy
-from poison.store import Store, local_day
+from poison.store import Store
 
 
 def _utc_now() -> datetime:
@@ -65,6 +66,8 @@ class Guard:
     robots: RobotsPolicy | None = None
     now: Callable[[], datetime] = _utc_now
     enforce_schedule: bool = True
+    tz: tzinfo | None = None  # household civil day and quiet hours; None = machine local
+    deadline_epoch: float | None = None  # exclusive active-window/grace boundary
     _limiter: RateLimiter = field(init=False)
 
     def __post_init__(self) -> None:
@@ -76,20 +79,29 @@ class Guard:
         self.robots = RobotsPolicy(fetch)
 
     def record(self, event: str, **fields: Any) -> dict[str, Any]:
+        moment = self.now()
         return self.store.record(
-            {"event": event, "persona": self.persona_id, "session": self.session, **fields},
-            now=self.now(),
+            {
+                "event": event,
+                "persona": self.persona_id,
+                "session": self.session,
+                **fields,
+                "day": moment.astimezone(self.tz).date().isoformat(),
+            },
+            now=moment,
         )
 
     # --- budget ---------------------------------------------------------
     def pages_today(self) -> int:
-        return self.store.count_today("visit", day=local_day(self.now()))
+        return self.store.count_today(
+            "visit", day=self.now().astimezone(self.tz).date().isoformat()
+        )
 
     def pages_remaining_today(self) -> int:
         return max(0, self.settings.budget.pages_per_day - self.pages_today())
 
     def sessions_today(self) -> int:
-        return self.store.sessions_today(day=local_day(self.now()))
+        return self.store.sessions_today(day=self.now().astimezone(self.tz).date().isoformat())
 
     # --- verdicts --------------------------------------------------------
     def session_allowed(self) -> Decision:
@@ -110,7 +122,7 @@ class Guard:
             # spacing) are about looking plausible while unattended. Budgets,
             # pause, back-off, and rate limits still apply above and below.
             return ALLOW
-        if self.settings.in_quiet_hours(self.now().astimezone()):
+        if self.settings.in_quiet_hours(self.now().astimezone(self.tz)):
             return _stop("quiet_hours")
         gap = self.settings.limits.min_session_gap_minutes * 60
         if gap:
@@ -121,17 +133,22 @@ class Guard:
 
     def before_navigate(self, url: str, entering: bool = True) -> Decision:
         """May this URL be opened now?"""
-        if killswitch.is_paused():
-            return _stop("paused")
-        if self.pages_remaining_today() <= 0:
-            return _stop("daily_page_budget")
+        stopped = self._absolute_navigation_checks()
+        if stopped is not None:
+            return stopped
         if self.denylist.mentions_denied(url):
             return _skip("denied_url")
-        limited = self._limiter.check(url, now=self.now(), entering=entering)
+        limited = self._limiter.check(url, now=self.now(), entering=entering, tz=self.tz)
         if limited:
             return _skip(limited)
-        if self.robots is not None and not self.robots.allowed(url):
-            return _skip("robots")
+        if self.robots is not None:
+            robots_allowed = self.robots.allowed(url)
+            # Robots I/O may cross a safety boundary, even when it denies the URL.
+            stopped = self._absolute_navigation_checks()
+            if stopped is not None:
+                return stopped
+            if not robots_allowed:
+                return _skip("robots")
         return ALLOW
 
     def after_navigate(self, url: str, title: str, text: str, status: int | None) -> Decision:
@@ -148,6 +165,20 @@ class Guard:
         return self.before_navigate(url, entering=False).allowed
 
     # --- internals --------------------------------------------------------
+    def _absolute_navigation_checks(self) -> Decision | None:
+        if killswitch.is_paused():
+            return _stop("paused")
+        back_off = self._challenge_back_off()
+        if back_off is not None:
+            return back_off
+        if self.pages_remaining_today() <= 0:
+            return _stop("daily_page_budget")
+        if self.enforce_schedule and self.settings.in_quiet_hours(self.now().astimezone(self.tz)):
+            return _stop("quiet_hours")
+        if self.deadline_epoch is not None and self.now().timestamp() >= self.deadline_epoch:
+            return _stop("window_closed")
+        return None
+
     def _challenge_back_off(self) -> Decision | None:
         hours = self.settings.limits.challenge_cooldown_hours
         if not hours:
@@ -163,10 +194,12 @@ def guard_for(
     settings: Settings,
     persona_id: UUID | str | None = None,
     session: str | None = None,
+    timezone: str | None = None,
 ) -> Guard:
     return Guard(
         store=store,
         settings=settings,
         persona_id=str(persona_id) if persona_id else None,
         session=session,
+        tz=ZoneInfo(timezone) if timezone else None,
     )

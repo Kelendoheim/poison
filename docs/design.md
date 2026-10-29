@@ -1,6 +1,6 @@
 # Poison design
 
-Status: agreed direction. Milestones 1-2 are done; 3 is in progress.
+Status: agreed direction. Milestones 1-3 are done.
 Architecture choices that are expensive to reverse are recorded in
 docs/decisions.md.
 
@@ -186,14 +186,17 @@ and can it be filtered back out?
 1. Persona engine: schema, taxonomy, denylist, generator, drift, lifecycle,
    storage, CLI, tests, CI. [done]
 2. Session planner + Playwright driver + one paced household session. [done]
-3. Safety layer (robots, rate limits, challenge back-off) + scheduler + budgets.
+3. Safety layer (robots, rate limits, challenge back-off) + scheduler + budgets. [done]
    Two steps:
    3a. Foundations: SQLite event store, settings (mode, activity level, quiet
        hours, limits), run lock, per-domain rate limits, pause/stop switch, and
-       one composed Guard the driver obeys. [in progress]
-   3b. Scheduler: pure `due_sessions()` over persona active hours, household
-       budgets and quiet hours, with no catch-up bursts; `poison run` executes
-       it and `poison next` previews it.
+       one composed Guard the driver obeys. [done]
+   3b. Scheduler: pure `day_plan()` and `due_now()` over persona active hours,
+       household daily budgets and quiet hours, with no catch-up bursts;
+       `poison run` executes at most one slot, `poison run --watch` checks in
+       the foreground, and `poison next` previews. Restart-safe at-most-once
+       attempts, household civil dates, DST boundaries, and live configuration
+       reload. No background service installed. [done]
 4. Blend extension MVP (Firefox): background tabs from session plans, native
    messaging, daily cap.
 5. Measurement: tracker ledger, ad drift, truth profile, poison score.
