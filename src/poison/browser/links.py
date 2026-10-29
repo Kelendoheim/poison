@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
-import ipaddress
 import re
 from collections.abc import Callable, Iterable, Sequence
 from random import Random
-from urllib.parse import urldefrag, urljoin, urlsplit
+from urllib.parse import urlsplit
 
 from poison.safety.denylist import DEFAULT_DENYLIST, Denylist
+from poison.urls import normalize, same_site
 
 BLOCKED_PATH = re.compile(
     r"(log-?in|sign-?in|sign-?up|sign-?out|log-?out|register|account|profile|"
     r"cart|basket|checkout|order|subscribe|subscription|newsletter|password|"
+    r"gift|redeem|redemption|voucher|coupon|pricing|renew|unsubscribe|"
     r"auth|oauth|sso|wp-admin|admin|donate|apply|contact|feedback|"
     r"privacy|terms|cookie|legal|careers|jobs|advertis|sponsor|"
     r"share|print|mailto|tel:|javascript:)",
@@ -22,31 +23,6 @@ BLOCKED_EXT = (
     ".pdf", ".zip", ".exe", ".dmg", ".pkg", ".mp3", ".mp4", ".mov", ".jpg", ".jpeg",
     ".png", ".gif", ".webp", ".svg", ".xml", ".rss", ".json", ".doc", ".docx",
 )  # fmt: skip
-_MULTI_PART_SUFFIX = {"co", "com", "org", "net", "ac", "gov", "edu"}
-
-
-def site_of(host: str) -> str:
-    """Approximate registrable domain (eTLD+1)."""
-    host = host.lower().strip(".")
-    try:
-        ipaddress.ip_address(host)
-        return host
-    except ValueError:
-        pass
-    labels = host.split(".")
-    if len(labels) <= 2:
-        return host
-    if len(labels[-1]) == 2 and labels[-2] in _MULTI_PART_SUFFIX:
-        return ".".join(labels[-3:])
-    return ".".join(labels[-2:])
-
-
-def same_site(a: str, b: str) -> bool:
-    return site_of(urlsplit(a).hostname or "") == site_of(urlsplit(b).hostname or "")
-
-
-def normalize(href: str, base: str) -> str:
-    return urldefrag(urljoin(base, href.strip()))[0]
 
 
 def is_navigable(url: str, base: str, denylist: Denylist = DEFAULT_DENYLIST) -> bool:

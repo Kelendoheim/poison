@@ -9,7 +9,11 @@ import pytest
 
 from poison.behavior.planner import SessionPlan
 from poison.browser.driver import DriverOptions, profile_dir_for, run_session
+from poison.config import Limits, Settings
 from poison.personas.generator import RuleBasedGenerator
+from poison.safety import killswitch
+from poison.safety.guard import Guard
+from poison.store import Store
 
 
 def _have_chromium():
@@ -73,17 +77,29 @@ def _persona():
     return RuleBasedGenerator().household(size=1, seed=4, timezone="America/New_York").personas[0]
 
 
-def test_session_follows_topic_links_and_respects_robots(site, tmp_path):
+@pytest.fixture
+def guard():
+    """A real Guard over a real store: the driver's only source of permission."""
+    settings = Settings(
+        quiet_start_hour=0,
+        quiet_end_hour=0,
+        limits=Limits(min_session_gap_minutes=0, challenge_cooldown_hours=0),
+    )
+    with Store.open() as store:
+        yield Guard(store=store, settings=settings, persona_id="p1", session="test#0")
+
+
+def test_session_follows_topic_links_and_respects_robots(site, tmp_path, guard):
     persona = _persona()
-    events = []
     result = run_session(
         _plan(persona, f"{site}/index.html"),
         persona,
         profile_dir_for(tmp_path, persona),
+        guard,
         DriverOptions(browser="chromium", headless=True),
-        log=events.append,
     )
-    assert result.aborted is None
+    events = list(guard.store.all_events())
+    assert result.aborted is None and result.started
     assert result.visited[0].endswith("/index.html")
     assert all("/private/" not in u and "login" not in u for u in result.visited)
     assert any(u.endswith("/grow-herbs.html") for u in result.visited)
@@ -92,16 +108,32 @@ def test_session_follows_topic_links_and_respects_robots(site, tmp_path):
     assert (tmp_path / "profiles" / str(persona.id)).exists()
 
 
-def test_session_backs_off_on_challenge(site, tmp_path):
+def test_session_backs_off_on_challenge(site, tmp_path, guard):
     persona = _persona()
-    events = []
     result = run_session(
         _plan(persona, f"{site}/challenge.html"),
         persona,
         profile_dir_for(tmp_path, persona),
+        guard,
         DriverOptions(browser="chromium", headless=True),
-        log=events.append,
     )
     assert result.aborted == "challenge"
     assert result.visited == []
-    assert any(e["event"] == "challenge" for e in events)
+    assert guard.store.count_today("challenge") == 1
+
+
+def test_guard_refusal_opens_no_browser(site, tmp_path, guard):
+    """A blocked session must not launch Chromium at all."""
+    killswitch.pause("testing")
+    try:
+        result = run_session(
+            _plan(persona := _persona(), f"{site}/index.html"),
+            persona,
+            profile_dir_for(tmp_path, persona),
+            guard,
+            DriverOptions(browser="chromium", headless=True),
+        )
+    finally:
+        killswitch.resume()
+    assert not result.started and result.aborted == "paused"
+    assert [e["event"] for e in guard.store.all_events()] == ["session_blocked"]

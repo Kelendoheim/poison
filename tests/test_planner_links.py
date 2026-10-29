@@ -5,9 +5,10 @@ import pytest
 
 from poison.behavior.catalog import TOPIC_KEYWORDS, TOPIC_SITES
 from poison.behavior.planner import HARD_MAX_PAGES, plan_session
-from poison.browser.links import choose_link, is_navigable, same_site, site_of
+from poison.browser.links import choose_link, is_navigable
 from poison.personas.generator import RuleBasedGenerator
 from poison.personas.taxonomy import BUILTIN_TAXONOMY
+from poison.urls import same_site, site_of
 
 DAY = date(2026, 11, 2)
 
@@ -66,6 +67,9 @@ def test_navigable_filters():
     assert not is_navigable("https://example.com/cart", base)
     assert not is_navigable("https://example.com/files/guide.pdf", base)
     assert not is_navigable("https://example.com/casino-night", base)
+    # Seen in a live run: commerce-adjacent pages are off-topic noise.
+    assert not is_navigable("https://example.com/gift-redemption/", base)
+    assert not is_navigable("https://example.com/pricing", base)
     assert not is_navigable("mailto:a@example.com", base)
 
 

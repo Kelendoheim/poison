@@ -1,6 +1,8 @@
 # Poison design
 
-Status: agreed direction. Milestones 1-2 are done.
+Status: agreed direction. Milestones 1-2 are done; 3 is in progress.
+Architecture choices that are expensive to reverse are recorded in
+docs/decisions.md.
 
 ## Vision
 Privacy tools minimize the data collected about you. Poison goes the other way:
@@ -163,9 +165,13 @@ and can it be filtered back out?
 
 ## Modules (src/poison/)
     personas/   schema, taxonomy, generator, drift, lifecycle, storage   [done]
-    safety/     denylist, robots, challenge detection [done]; rate limits, kill switch
+    safety/     denylist, robots, challenge [done]; limits, kill switch, guard
     behavior/   session planner, topic site catalog (shared by both modes)   [done]
     browser/    Playwright driver, link chooser, profiles (household mode)   [done]
+    store.py    SQLite event log; the ledger budgets are derived from
+    config.py   settings: mode, activity level, quiet hours, limits
+    urls.py     registrable domain / same-site helpers
+    runlock.py  one session at a time per install
     extension/  blend-mode WebExtension + native messaging host
     scheduler/  scheduling, budgets, quiet hours
     ledger/     tracker ledger, ad drift
@@ -181,6 +187,13 @@ and can it be filtered back out?
    storage, CLI, tests, CI. [done]
 2. Session planner + Playwright driver + one paced household session. [done]
 3. Safety layer (robots, rate limits, challenge back-off) + scheduler + budgets.
+   Two steps:
+   3a. Foundations: SQLite event store, settings (mode, activity level, quiet
+       hours, limits), run lock, per-domain rate limits, pause/stop switch, and
+       one composed Guard the driver obeys. [in progress]
+   3b. Scheduler: pure `due_sessions()` over persona active hours, household
+       budgets and quiet hours, with no catch-up bursts; `poison run` executes
+       it and `poison next` previews it.
 4. Blend extension MVP (Firefox): background tabs from session plans, native
    messaging, daily cap.
 5. Measurement: tracker ledger, ad drift, truth profile, poison score.

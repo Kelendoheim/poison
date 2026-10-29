@@ -8,7 +8,10 @@ advertisers trade about you is less accurate, less coherent, and less valuable.
 Then it measures whether that worked.
 
 ## Status
-Milestone 2 done: one persona can run one paced browsing session. No scheduler yet.
+Milestone 3a done: paced sessions now run behind a safety guard with daily
+budgets, per-domain rate limits, challenge back-off, and a pause switch, all
+recorded in a local event log. The scheduler (3b) is next, so sessions still
+have to be started by hand.
 
 ## How it works
 - Personas: a small household of coherent, synthetic people with their own
@@ -24,7 +27,9 @@ Milestone 2 done: one persona can run one paced browsing session. No scheduler y
 ## Principles
 - On-device. Nothing is sent to us.
 - Browse-only: no ad interaction, no posting, no purchases, no account creation.
-- Gentle: low volume, human pacing, CAPTCHA back-off to protect your IP reputation.
+- Gentle: low volume, human pacing, per-domain rate limits, and CAPTCHA back-off
+  to protect your IP reputation. One daily budget, three activity levels, and a
+  pause switch that takes effect within one page.
 - Topic denylist so personas never browse sensitive subjects on your behalf.
 - One engine, several faces: CLI, simple desktop app, browser extension.
 
@@ -42,12 +47,19 @@ Needs Google Chrome installed, plus uv (`brew install uv`).
     uv run poison personas             # who they are and what they are into today
     uv run poison session <Name> --dry-run   # see the plan, no browser
     uv run poison session <Name> --pages 3   # watch one persona browse in its own Chrome window
+    uv run poison status               # what ran today, what is left in the budget, why it is idle
+    uv run poison log                  # recent activity (--json for the raw event log)
+    uv run poison pause                # stop everything; poison resume to continue
+    uv run poison config --activity medium   # low | medium | high
     uv run pytest
 
 Sessions use a dedicated Chrome profile per persona (never your own profile),
 read pages at human pace, stay on-site and on-topic, respect robots.txt, skip
 account/checkout pages and sensitive topics, and stop immediately on any CAPTCHA
-or bot challenge. Everything is logged locally (`uv run poison where`).
+or bot challenge. Every rule lives in one guard the browser obeys, and every
+decision is recorded in a local SQLite event log that budgets are derived from
+(`uv run poison where`). `poison stop --purge` pauses and erases every persona
+browser profile.
 
 ## Prior art
 TrackMeNot, AdNauseam, Noiszy, Fauxx (Android), and Brunton & Nissenbaum,
