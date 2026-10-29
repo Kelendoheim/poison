@@ -111,6 +111,53 @@ def rotate_cmd(
 
 
 @app.command()
+def session(
+    name: str = typer.Argument(..., help="Persona name or id prefix."),
+    pages: int | None = typer.Option(None, min=1, max=15, help="Cap pages for this session."),
+    browser: str = typer.Option("chrome", help="chrome | msedge | chromium (bundled)."),
+    headless: bool = typer.Option(False, "--headless", help="Run without a window."),
+    fast: bool = typer.Option(False, "--fast", help="Dev only: 10x faster reading."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Print the plan; open no browser."),
+    index: int = typer.Option(0, min=0, help="Session number for today (varies the plan)."),
+) -> None:
+    """Run one paced browsing session for one persona."""
+    from poison import logbook
+    from poison.behavior.planner import plan_session
+    from poison.personas.storage import data_dir
+
+    if browser not in ("chrome", "msedge", "chromium"):
+        console.print("--browser must be chrome, msedge, or chromium")
+        raise typer.Exit(2)
+    persona = _require_household().find(name)
+    if persona is None:
+        console.print(f"No persona matching {name!r}.")
+        raise typer.Exit(1)
+    plan = plan_session(persona, date.today(), index=index, max_pages=pages)
+    label = LABELS.get(plan.topic, plan.topic)
+    console.print(
+        f"{persona.display_name} is in the mood for [bold]{label}[/bold]: "
+        f"{plan.pages} pages, ~{plan.planned_seconds / 60:.1f} min, starting at {plan.start_url}"
+    )
+    if dry_run:
+        console.print_json(plan.model_dump_json())
+        return
+
+    from poison.browser.driver import DriverOptions, profile_dir_for, run_session
+
+    opts = DriverOptions(browser=browser, headless=headless, time_scale=0.1 if fast else 1.0)
+    result = run_session(
+        plan, persona, profile_dir_for(data_dir(), persona), opts, log=logbook.append
+    )
+    for url in result.visited:
+        console.print(f"  visited {url}")
+    if result.aborted:
+        console.print(
+            f"[yellow]Stopped early: {result.aborted}. Backing off is deliberate.[/yellow]"
+        )
+    console.print(f"Log: {logbook.log_path()}")
+
+
+@app.command()
 def where() -> None:
     """Show where Poison stores its data."""
     console.print(str(household_path()))

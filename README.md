@@ -8,7 +8,7 @@ advertisers trade about you is less accurate, less coherent, and less valuable.
 Then it measures whether that worked.
 
 ## Status
-Milestone 1 done: persona engine. Nothing browses yet.
+Milestone 2 done: one persona can run one paced browsing session. No scheduler yet.
 
 ## How it works
 - Personas: a small household of coherent, synthetic people with their own
@@ -33,13 +33,21 @@ Poison targets behavioral, ad-tech, and identity-graph data. It does not change
 deterministic identifiers (email, phone) or offline broker records (name,
 address, purchases, public records).
 
-## Try it (milestone 1: persona engine only)
+## Try it on macOS (Apple silicon)
+Needs Google Chrome installed, plus uv (`brew install uv`).
+
+    git clone git@github.com:helpful-HAL/Poison.git && cd Poison
     uv sync --group dev
-    uv run poison init            # create a household of 3 housemates
-    uv run poison personas        # who they are and what they're into today
-    uv run poison show Jordan     # one persona as JSON
-    uv run poison rotate          # replace anyone who has moved out
+    uv run poison init                 # create a household of 3 housemates
+    uv run poison personas             # who they are and what they are into today
+    uv run poison session <Name> --dry-run   # see the plan, no browser
+    uv run poison session <Name> --pages 3   # watch one persona browse in its own Chrome window
     uv run pytest
+
+Sessions use a dedicated Chrome profile per persona (never your own profile),
+read pages at human pace, stay on-site and on-topic, respect robots.txt, skip
+account/checkout pages and sensitive topics, and stop immediately on any CAPTCHA
+or bot challenge. Everything is logged locally (`uv run poison where`).
 
 ## Prior art
 TrackMeNot, AdNauseam, Noiszy, Fauxx (Android), and Brunton & Nissenbaum,

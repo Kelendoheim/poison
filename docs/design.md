@@ -1,6 +1,6 @@
 # Poison design
 
-Status: agreed direction. Milestone 1 (persona engine) is done.
+Status: agreed direction. Milestones 1-2 are done.
 
 ## Vision
 Privacy tools minimize the data collected about you. Poison goes the other way:
@@ -163,9 +163,9 @@ and can it be filtered back out?
 
 ## Modules (src/poison/)
     personas/   schema, taxonomy, generator, drift, lifecycle, storage   [done]
-    safety/     denylist [done], robots, rate limits, challenge detection, kill switch
-    behavior/   session planner (shared by both modes)
-    browser/    Playwright driver, profile manager (household mode)
+    safety/     denylist, robots, challenge detection [done]; rate limits, kill switch
+    behavior/   session planner, topic site catalog (shared by both modes)   [done]
+    browser/    Playwright driver, link chooser, profiles (household mode)   [done]
     extension/  blend-mode WebExtension + native messaging host
     scheduler/  scheduling, budgets, quiet hours
     ledger/     tracker ledger, ad drift
@@ -179,7 +179,7 @@ and can it be filtered back out?
 ## Milestones
 1. Persona engine: schema, taxonomy, denylist, generator, drift, lifecycle,
    storage, CLI, tests, CI. [done]
-2. Session planner + Playwright driver + one paced household session.
+2. Session planner + Playwright driver + one paced household session. [done]
 3. Safety layer (robots, rate limits, challenge back-off) + scheduler + budgets.
 4. Blend extension MVP (Firefox): background tabs from session plans, native
    messaging, daily cap.

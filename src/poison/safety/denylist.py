@@ -1,12 +1,14 @@
 """Topic denylist.
 
-Persona noise originates from the user's own IP, so it can reflect on the user.
-Sensitive subjects are never assigned to personas and (later) never navigated to.
-The check is applied to topics from any source, including a future remote feed.
+Persona noise originates from the user's own IP and browser, so it can reflect on
+the user. Sensitive subjects are never assigned to personas and never navigated to.
+The check applies to topics from any source, including a future remote feed, and
+to page titles and URLs at navigation time.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 
 DENIED_CATEGORIES: frozenset[str] = frozenset(
@@ -31,43 +33,54 @@ DENIED_CATEGORIES: frozenset[str] = frozenset(
     }
 )
 
-# Keyword backstop for topics whose category is wrong or missing.
-DENIED_KEYWORDS: tuple[str, ...] = (
+# Matched as word prefixes ("diagnos" matches "diagnosis").
+DENIED_PREFIXES: tuple[str, ...] = (
     "abortion",
     "addiction",
     "bankrupt",
+    "betting",
     "cancer",
     "casino",
     "diagnos",
     "divorce",
     "firearm",
-    "gun",
-    "hiv",
     "lawsuit",
-    "loan",
+    "loans",
+    "overdose",
+    "pornograph",
     "pregnan",
-    "porn",
     "rehab",
-    "std",
-    "suicide",
-    "therapy",
+    "suicid",
+    "therap",
 )
+
+# Matched as whole words only, so "hiv" does not match "hive".
+DENIED_WORDS: tuple[str, ...] = ("gun", "guns", "hiv", "loan", "porn", "std", "stds", "xxx")
+
+_WORD = re.compile(r"[a-z0-9]+")
 
 
 class Denylist:
     def __init__(
         self,
         categories: Iterable[str] = DENIED_CATEGORIES,
-        keywords: Iterable[str] = DENIED_KEYWORDS,
+        prefixes: Iterable[str] = DENIED_PREFIXES,
+        words: Iterable[str] = DENIED_WORDS,
     ) -> None:
         self.categories = frozenset(c.lower() for c in categories)
-        self.keywords = tuple(k.lower() for k in keywords)
+        self.prefixes = tuple(p.lower() for p in prefixes)
+        self.words = frozenset(w.lower() for w in words)
+
+    def mentions_denied(self, text: str) -> bool:
+        for word in _WORD.findall(text.lower()):
+            if word in self.words or word.startswith(self.prefixes):
+                return True
+        return False
 
     def is_denied(self, topic_id: str, category: str = "", label: str = "") -> bool:
         if category.lower() in self.categories:
             return True
-        words = " ".join((topic_id, label)).lower().replace("_", " ").replace("-", " ").split()
-        return any(w.startswith(k) for w in words for k in self.keywords)
+        return self.mentions_denied(f"{topic_id} {label}")
 
 
 DEFAULT_DENYLIST = Denylist()

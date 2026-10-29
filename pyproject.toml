@@ -17,6 +17,7 @@ dependencies = [
   "rich>=13",
   "platformdirs>=4",
   "tzlocal>=5",
+  "playwright>=1.48",
 ]
 
 [project.scripts]
