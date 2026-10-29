@@ -1,55 +1,90 @@
-# Poison design (v1)
+# Poison design
 
-Status: agreed direction. Code follows the milestones below.
+Status: agreed direction. Milestone 1 (persona engine) is done.
 
-## Pitch
-Poison gives your household imaginary roommates, and shows you what the
-trackers believe about them.
+## Vision
+Privacy tools minimize the data collected about you. Poison goes the other way:
+it adds plausible, contradictory data so that what is collected about you is
+worth less to buy, sell, and target. Data brokers and advertisers pay for
+precision. Poison attacks precision.
 
-## Goals
-- Run on the user's own device and home network, so the noise attaches to the
-  user's household and device in identity graphs ("Frankenstein twin").
-- Target the layer that is actually bought and sold: third-party trackers,
-  pixels, ad-tech cookies, RTB data, and probabilistic identity graphs.
-- Never put the user's accounts or IP reputation at risk.
-- Prove the effect (tracker ledger, ad drift) and measure detectability (eval).
-- Usable from a CLI and from a simple app for non-technical users.
+One line: poison your personal data so it is less valuable to the people who
+trade it, and prove that it worked.
 
-## Non-goals (v1)
-- No logins, ever. No ad interaction. No account creation, purchases, or form
+## What "less valuable" means (success metrics)
+A profile loses value when it is:
+- inaccurate: inferred interests and segments do not match the real person;
+- incoherent: contradictory signals (age band, life stage, hobbies) lower the
+  confidence of segments;
+- diluted: real signals are a smaller share of the total;
+- unstable: segments churn, so they cannot be relied on over time.
+
+The primary metric is measured on the user's own profile, not the personas:
+- Truth profile: the user privately lists their real interests (local only).
+- Profile shift: over time, compare what ad-tech appears to believe about the
+  user's real browser (ad categories rendered, tracker-inferred topics, and
+  optionally what the user exports from ad-preference dashboards or obtains via
+  data-access requests) against the truth profile.
+- Poison score: the drop in precision of inferred interests vs. the truth
+  profile, plus segment churn. Higher means the user is worth less as a target.
+
+## Two modes
+### Blend mode (core of the vision)
+Noise flows into the user's real browser profile, so the user's own cookie and
+tracker profile absorbs interests that are not theirs.
+- Delivered as a browser extension (Firefox first, Chromium second) that opens
+  low-volume background tabs following session plans from the Poison engine.
+- The extension is a thin executor; the Python engine (personas, drift, safety,
+  scheduling) remains the brain, connected via native messaging.
+- Opt-in, with a hard daily cap and quiet hours.
+- Risk disclosed up front: if the browser is signed in (e.g. Google), browsing
+  noise lands on that account too. Plain browsing is far lower risk than
+  automating account actions, but not zero, and the user's own recommendations
+  will degrade. That degradation is the point, and the user chooses the dose.
+- Never interacts with logged-in UI: no posting, liking, subscribing, buying.
+
+### Household mode (safe default and foundation)
+Personas browse in dedicated browser profiles on the user's machine and network,
+never signed in. Trackers and identity graphs see more people in the household.
+- Driven by Playwright using the user's installed Chrome or Edge (channel
+  "chrome" / "msedge"). The user's real profile is never opened or read.
+- Fingerprint entanglement by design: same machine and browser binary as the
+  user and conservative window sizes, so fingerprint-based trackers tend to
+  merge persona activity into the user's device identity.
+- Zero account risk; the user's own browsing stays usable.
+
+Both modes draw from the same persona engine, so the noise is coherent people,
+not random clicks. Coherence is what keeps it from being filtered as bot traffic.
+
+## Non-goals
+- No ad interaction. No posting, account creation, purchases, or form
   submission beyond search boxes.
 - No central server contacted per user.
-- No claim to dilute first-party account profiles (Google/Meta keep those
-  in-house) or deterministic identifiers (email, phone).
+- Poison does not touch deterministic identifiers (email, phone) or offline
+  broker records (name, address, purchases, public records).
 
 ## Threat model and safety
-Account safety: personas are never signed in; the persona profile never holds
-credentials. Nothing to flag.
+Accounts: household personas are never signed in. Blend mode browses only; it
+never interacts with account features.
 
 IP reputation: automated traffic from a home IP can earn that IP CAPTCHAs
 everywhere, punishing the real user. Mitigations:
-- low volume with a daily page budget per household (default: Low);
-- human pacing (dwell, scroll, reading-time distributions, idle gaps);
-- headed browser (real installed Chrome/Edge), not headless;
-- light use of search engines, which are the most aggressive bot detectors;
-- automatic back-off on CAPTCHA / challenge pages, with household-wide cooldown.
+- low volume with a daily page budget (default: Low);
+- human pacing (dwell, scroll, reading time, idle gaps);
+- real browsers: headed in household mode, the real profile in blend mode;
+- light use of search engines, the most aggressive bot detectors;
+- automatic back-off on CAPTCHA / challenge pages, household-wide cooldown.
 A believable housemate beats a hyperactive one.
 
-Reputation: noise from the user's IP still reflects on the user. A topic
-denylist (health, legal, adult, financial distress, weapons, extremist politics
-or religion, etc.) is enforced at persona generation and at navigation time.
+Reputation: noise from the user's IP and profile reflects on the user. A topic
+denylist (health, legal, adult, gambling, weapons, financial distress, politics,
+religion, etc.) is enforced at persona generation and at navigation time.
+
+Distribution: Google has removed obfuscation extensions (AdNauseam, TrackMeNot)
+from the Chrome Web Store. Plan for Firefox Add-ons first and signed
+sideloading for Chromium.
 
 Web etiquette: robots.txt respected, per-domain rate limits, kill switch.
-
-## Where it runs
-- User's own machine; user's installed Chrome or Edge via Playwright
-  (channel "chrome" / "msedge"). Firefox is out for v1: Playwright drives a
-  patched Firefox build, not the user's install.
-- Each persona gets its own dedicated browser profile directory. The user's
-  real profile is never opened or read.
-- Twin entanglement: same IP and machine as the user, so probabilistic graphs
-  tend to merge personas with the household; separate cookie jars keep the
-  user's own browsing usable.
 
 ## Personas
 A household of 2 to 4 coherent people (default 3), generated locally.
@@ -57,7 +92,7 @@ A household of 2 to 4 coherent people (default 3), generated locally.
 Schema (persona.json):
     id, display_name (local only), seed
     created_at, retire_at                 # staggered across the household
-    demographics: age_band, locale, timezone
+    demographics: age_band, locale, timezone (shared by the household)
     interests: [{topic, weight, drift_rate}]
     habits:
       archetype: early_bird | office | night_owl | weekender
@@ -68,7 +103,7 @@ Schema (persona.json):
 
 Invariants:
 - Locale, timezone, and viewport never change during a persona's life.
-- Interests drift gradually; weights stay normalized.
+- Interests drift gradually (mean-reverting); weights stay normalized.
 - Behavior is a pure function of (persona, seed, date) for reproducibility.
 - No denylisted topic is ever assigned.
 - Household personas are diverse: limited interest overlap, distinct archetypes.
@@ -85,50 +120,56 @@ Static manifest published via GitHub Releases, signed (ed25519/minisign).
 Contents: topic taxonomy, per-topic site and query seeds, trait distributions.
 Plain GET, no identifiers, long refresh interval. v1 ships a built-in taxonomy.
 
-## Proof of poison
-- Tracker ledger: per persona, which third-party tracker/ad-tech domains
-  observed it (from network requests, classified with a public tracker list).
-- Ad drift: ads rendered to each persona are recorded view-only (never clicked)
-  and categorized over time. Drift toward the persona's interests is evidence
-  that ad-tech has accepted the persona.
+## Measurement
+- Tracker ledger: per persona and for the real profile, which third-party
+  tracker/ad-tech domains observed it (network requests classified with a
+  public tracker list).
+- Ad drift: ads rendered are recorded view-only (never clicked) and categorized
+  over time, for persona profiles and (blend mode) the real profile.
+- Poison score: profile shift of the real user vs. the truth profile (above).
 
-## Evaluation harness (research layer, not end-user UI)
-Question: can an adversary separate persona traffic from the real user's?
+## Evaluation harness (research layer)
+Question: can an adversary separate the noise from the real user?
 - Features: temporal histograms, inter-session gaps, topic entropy, domain mix,
   session shape.
 - Adversaries: logistic regression, gradient boosting; sequence models later.
 - Metrics: AUC (target near 0.5), per-feature leakage ranking used to tune the
   generator. Real-user logs only with explicit consent, kept local.
+Together with the poison score this answers both halves: did the noise land,
+and can it be filtered back out?
 
-## Architecture: one engine, two faces
-    poison core    personas, behavior, browser driver, scheduler, safety, ledger
+## Architecture: one engine, several faces
+    poison core    personas, behavior, safety, scheduler, ledger, scoring
          |
     poison daemon  background service; owns state; local API on 127.0.0.1
-       /      \
-    CLI        Simple app (local dashboard in a pywebview window + tray icon)
+      /        |                 \
+    CLI    Simple app            Blend extension (native messaging)
+           (pywebview + tray)    Household driver (Playwright profiles)
 
-- CLI (Typer): init, start, stop, status, personas, ledger, pause, run --foreground.
-- Simple app: first-run wizard (plain language, consent, household size,
-  activity Low/Medium/High, quiet hours), tray Pause/Resume, status line like
-  "3 housemates active today, 41 trackers fed".
+- CLI (Typer): init, start, stop, status, personas, ledger, score, pause,
+  run --foreground.
+- Simple app: first-run wizard (plain language, consent, mode, household size,
+  activity Low/Medium/High, quiet hours, truth profile), tray Pause/Resume,
+  status line like "3 housemates active today, 41 trackers fed".
 - Local API hardening: loopback only, per-install random token, Origin/Host
   checks against DNS rebinding.
-- Autostart per OS: Task Scheduler (Windows), launchd (macOS), systemd user unit
-  or XDG autostart (Linux).
+- Autostart per OS: Task Scheduler (Windows), launchd (macOS), systemd user
+  unit or XDG autostart (Linux).
 
 ## Distribution
-- v1: pipx / uv tool install.
-- v1.x: native installers built in GitHub Actions (PyInstaller or Briefcase).
-  Code signing (Apple notarization, Windows signing) added once there are users;
-  unsigned betas first.
+- v1: pipx / uv tool install; extension via Firefox Add-ons and sideload.
+- Later: native installers built in GitHub Actions (PyInstaller or Briefcase).
+  Code signing added once there are users; unsigned betas first.
 
 ## Modules (src/poison/)
-    personas/   schema, taxonomy, generator, lifecycle/drift, storage
-    safety/     denylist, robots, rate limits, challenge detection, kill switch
-    behavior/   session planner
-    browser/    Playwright driver, profile manager
-    scheduler/  household scheduling, budgets, quiet hours
+    personas/   schema, taxonomy, generator, drift, lifecycle, storage   [done]
+    safety/     denylist [done], robots, rate limits, challenge detection, kill switch
+    behavior/   session planner (shared by both modes)
+    browser/    Playwright driver, profile manager (household mode)
+    extension/  blend-mode WebExtension + native messaging host
+    scheduler/  scheduling, budgets, quiet hours
     ledger/     tracker ledger, ad drift
+    score/      truth profile, poison score
     feed/       signed feed fetch/verify
     daemon/     local API
     ui/         dashboard, tray, wizard
@@ -136,16 +177,19 @@ Question: can an adversary separate persona traffic from the real user's?
     cli.py
 
 ## Milestones
-1. Project skeleton, persona schema, taxonomy + denylist, rule-based household
-   generator with drift, storage, CLI (init/personas/show), tests, CI.
-2. Browser driver + profile manager + one persona session (headed, paced).
+1. Persona engine: schema, taxonomy, denylist, generator, drift, lifecycle,
+   storage, CLI, tests, CI. [done]
+2. Session planner + Playwright driver + one paced household session.
 3. Safety layer (robots, rate limits, challenge back-off) + scheduler + budgets.
-4. Tracker ledger + ad drift recording.
-5. Daemon + local API + dashboard.
-6. pywebview app, tray, first-run wizard, autostart.
-7. Eval harness v1.
-8. Signed feed, optional LLM generator, installers.
+4. Blend extension MVP (Firefox): background tabs from session plans, native
+   messaging, daily cap.
+5. Measurement: tracker ledger, ad drift, truth profile, poison score.
+6. Daemon + local API + dashboard.
+7. Simple app: pywebview, tray, first-run wizard, autostart.
+8. Eval harness v1.
+9. Signed feed, optional LLM generator, Chromium extension, installers.
 
 ## Open questions
-- LLM backend default (local vs user API key) for milestone 8.
+- LLM backend default (local vs user API key).
 - Tracker list source and license (e.g. DuckDuckGo Tracker Radar, EasyPrivacy).
+- Ad-category classifier for ad drift (rules vs small local model).
