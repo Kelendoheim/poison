@@ -17,10 +17,8 @@ and cookie-level behavioral picture, not a fake copy of the user.
 
 ## Scope (current)
 - Language: Python (Playwright). License: MIT.
-- Browse-only by default: page views, searches, reading, scrolling, dwell.
-- Ad clicking: off by default. Possible later as an opt-in module; see
-  docs/viability.md for why it is legally and ethically fraught.
-- No fake account creation, no purchases.
+- Browse-only: page views, searches, reading, scrolling, dwell.
+- No ad interaction, no fake account creation, no purchases.
 - Respect robots.txt and rate limits; favor large sites.
 
 ## Honest limits
