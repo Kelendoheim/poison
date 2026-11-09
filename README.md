@@ -18,6 +18,10 @@ Blend mode and the poison score are still planned, not implemented. Milestone
 schedule preview, not browser execution or a finished add-on. See
 docs/blend-bridge.md.
 
+Python 3.11+, SQLite, Playwright; 266 tests. Developed with an AI coding
+assistant under human direction; see docs/STATUS.md for how and for what is and
+is not verified.
+
 ## How it works
 - Personas: a small household of coherent, synthetic people with their own
   interests, schedules, and habits, generated locally and drifting over time.
@@ -50,7 +54,7 @@ evaluation milestones are implemented.
 ## Try it on macOS (Apple silicon)
 Needs Google Chrome installed, plus uv (`brew install uv`).
 
-    git clone git@github.com:helpful-HAL/Poison.git && cd Poison
+    git clone https://github.com/Kelendoheim/poison.git && cd poison
     uv sync --group dev
     uv run poison init                 # create a household of 3 housemates
     uv run poison personas             # who they are and what they are into today

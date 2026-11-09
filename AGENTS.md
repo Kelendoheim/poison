@@ -1,6 +1,6 @@
 # Poison: small-context agent entrypoint
 
-Read `docs/RESUME.md` first. Do not reconstruct the project from old chats.
+Read `docs/STATUS.md` first. Do not reconstruct the project from old chats.
 
 ## Scope and safety
 - Work one verified increment at a time; checkpoint and stop at its boundary.
@@ -12,7 +12,7 @@ Read `docs/RESUME.md` first. Do not reconstruct the project from old chats.
 - Keep browser protections enabled; do not claim effectiveness from page loads.
 
 ## Low-token workflow
-- Read only this file and RESUME initially. Follow targeted links when needed:
+- Read only this file and STATUS initially. Follow targeted links when needed:
   `docs/design.md` for scope, `docs/decisions.md` for architecture,
   `docs/blend-bridge.md` for native/Firefox work.
 - Use bounded diffs/searches; exclude .venv and generated artifacts. Batch
@@ -24,5 +24,5 @@ Read `docs/RESUME.md` first. Do not reconstruct the project from old chats.
 - Before claiming completion: run lint/format/tests, exercise the real artifact,
   obtain independent review, then commit/push and read back the remote hash.
   Report remote CI separately from local checks.
-- Update RESUME at every pause: implementation commit, verified evidence,
+- Update STATUS at every pause: implementation commit, verified evidence,
   pending checks, next bounded slice. Keep it brief, without transcript dumps.
